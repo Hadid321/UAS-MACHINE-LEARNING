@@ -1,0 +1,39 @@
+name: Streamlit availability check
+
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: streamlit-availability
+  cancel-in-progress: false
+
+jobs:
+  visit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      APP_URL: ${{ vars.STREAMLIT_APP_URL }}
+    steps:
+      - name: Visit configured app in Chrome
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$APP_URL" ]]; then
+            echo "::warning::Set repository Actions variable STREAMLIT_APP_URL to your own Streamlit app URL first."
+            exit 0
+          fi
+          if [[ ! "$APP_URL" =~ ^https://[a-zA-Z0-9-]+\.streamlit\.app/?$ ]]; then
+            echo "::error::Expected an HTTPS Streamlit app URL."
+            exit 1
+          fi
+          # A single normal browser navigation. No authentication bypass,
+          # sleep-page clicks, repeated requests, or forced redeployments.
+          timeout 60s google-chrome --headless --no-sandbox --disable-dev-shm-usage --dump-dom --virtual-time-budget=10000 "$APP_URL" > "$RUNNER_TEMP/streamlit-page.html"
+          if grep -Eqi 'gone to sleep|get this app back up|sign in to view' "$RUNNER_TEMP/streamlit-page.html"; then
+            echo "::warning::App may be sleeping or require sign-in; open it manually."
+          fi
+          echo "Browser navigation completed; this does not guarantee app readiness or prevent hibernation."
